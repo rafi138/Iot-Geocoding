@@ -1,0 +1,71 @@
+services:
+  nominatim-db:
+    image: postgis/postgis:15-3.3-alpine
+    container_name: geocoding-nominatim-db
+    environment:
+      - POSTGRES_USER=nominatim
+      - POSTGRES_PASSWORD=nominatim
+      - POSTGRES_DB=nominatim
+    volumes:
+      - ./nominatim/pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nominatim"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - geocoding-network
+
+  nominatim:
+    image: mediagis/nominatim:5.3
+    container_name: geocoding-nominatim
+    environment:
+      - PBF_PATH=/nominatim/osm/malawi-latest.osm.pbf
+      - REVERSE_ONLY=1
+      - IMPORT_WIKIPEDIA=0
+      - IMPORT_US_POSTCODES=0
+      - NOMINATIM_PASSWORD=nominatim
+      - PGHOST=nominatim-db
+      - PGPORT=5432
+      - PGUSER=nominatim
+      - PGPASSWORD=nominatim
+      - PGDATABASE=nominatim
+    volumes:
+      - ./nominatim/osm:/nominatim/osm
+      - nominatim-data:/var/lib/postgresql
+    depends_on:
+      nominatim-db:
+        condition: service_healthy
+    shm_size: 1gb
+    restart: unless-stopped
+    networks:
+      - geocoding-network
+
+  api-gateway:
+    build:
+      context: ./api-gateway
+      dockerfile: Dockerfile
+    container_name: geocoding-api-gateway
+    ports:
+      - "9000:9000"
+    environment:
+      - NOMINATIM_URL=http://nominatim:8080
+      - SERVER_PORT=9000
+      - SQLITE_PATH=/app/api_keys.db
+      - RATE_LIMIT_RPM=1000
+      - ADMIN_API_KEY=${ADMIN_API_KEY:-admin-secret-key-change-me}
+    volumes:
+      - ./api-gateway/api_keys.db:/app/api_keys.db
+    depends_on:
+      - nominatim
+    restart: unless-stopped
+    networks:
+      - geocoding-network
+
+volumes:
+  nominatim-data:
+
+networks:
+  geocoding-network:
+    driver: bridge

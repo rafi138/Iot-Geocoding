@@ -1,0 +1,39 @@
+# Geocoding System - Git Ignore
+
+# API gateway binary
+api-gateway/api-gateway
+
+# SQLite database (contains API keys)
+api_keys.db
+**/api_keys.db
+
+# Environment & secrets
+api-gateway/.env
+.env
+key.txt
+*.key
+*.secret
+
+# OSM data (large binary files - 60MB+)
+*.osm.pbf
+nominatim/osm/
+
+# PostgreSQL data
+nominatim/pgdata/
+
+# Go build artifacts
+go.sum
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
