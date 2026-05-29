@@ -22,8 +22,10 @@ if [ ! -f "$PROJECT_DIR/api-gateway/api_keys.db" ]; then
     exit 1
 fi
 
-if [ ! -f "$PROJECT_DIR/nominatim/osm/malawi-latest.osm.pbf" ]; then
-    echo -e "${RED}Malawi OSM data not found. Run setup.sh first.${NC}"
+# Check OSM data exists
+if [ ! -f "$PROJECT_DIR/nominatim/osm/belgium-tanzania.osm.pbf" ]; then
+    echo -e "${RED}No OSM data found. Run setup.sh first.${NC}"
+    echo "  Expected: $PROJECT_DIR/nominatim/osm/belgium-tanzania.osm.pbf"
     exit 1
 fi
 
@@ -57,10 +59,11 @@ else
 
     echo ""
     echo -e "${BLUE}Waiting for Nominatim import...${NC}"
-    echo "Malawi is small, should take 5-10 minutes."
+    echo "Combined Belgium + Tanzania (~1.4GB)"
+    echo "Expected time: 30-45 minutes"
     echo ""
 
-    MAX_WAIT=1800
+    MAX_WAIT=3600
     WAIT_TIME=0
     while [ $WAIT_TIME -lt $MAX_WAIT ]; do
         if docker compose logs nominatim 2>/dev/null | grep -q "Nominatim is ready"; then
@@ -104,11 +107,13 @@ fi
 # Build if needed
 if [ ! -f "api-gateway" ]; then
     echo "Building API gateway..."
+    export PATH=$PATH:/usr/local/go/bin
     go build -o api-gateway .
 fi
 
 # Start
-./api-gateway &
+NOMINATIM_URL=http://localhost:8080 SERVER_PORT=9000 SQLITE_PATH=api_keys.db \
+    RATE_LIMIT_RPM=1000 ADMIN_API_KEY="$ADMIN_API_KEY" ./api-gateway &
 API_PID=$!
 echo $API_PID > /tmp/geocoding-api-gateway.pid
 echo -e "${GREEN}API gateway started (PID: $API_PID)${NC}"
@@ -119,8 +124,8 @@ echo "  Services Running"
 echo "======================================"
 echo ""
 echo "  Nominatim:   http://localhost:8080"
-echo "  API Gateway: http://localhost:${SERVER_PORT:-9000}"
+echo "  API Gateway: http://localhost:9000"
 echo ""
-echo "Test:"
-echo "  curl http://localhost:${SERVER_PORT:-9000}/health"
+echo "Test reverse geocode (Brussels):"
+echo '  curl "http://localhost:9000/reverse?lat=50.8503&lon=4.3517&key=$API_KEY"'
 echo ""

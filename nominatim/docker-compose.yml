@@ -21,7 +21,7 @@ services:
     ports:
       - "8080:8080"
     environment:
-      - PBF_PATH=/nominatim/osm/malawi-latest.osm.pbf
+      - PBF_PATH=/nominatim/osm/belgium-tanzania.osm.pbf
       - REVERSE_ONLY=1
       - IMPORT_WIKIPEDIA=0
       - IMPORT_US_POSTCODES=0
@@ -36,7 +36,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    shm_size: 1gb
+    shm_size: 2gb
     restart: unless-stopped
 
 volumes:

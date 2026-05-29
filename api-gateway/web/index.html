@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Geocoding API Tester</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        .container { display: flex; height: 100vh; }
+        .sidebar { width: 350px; padding: 20px; background: #f8f9fa; overflow-y: auto; border-right: 1px solid #dee2e6; }
+        .map-container { flex: 1; position: relative; }
+        #map { width: 100%; height: 100%; }
+        h1 { font-size: 1.25rem; margin-bottom: 20px; color: #212529; }
+        h2 { font-size: 0.9rem; margin: 15px 0 10px; color: #495057; text-transform: uppercase; letter-spacing: 0.5px; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; font-size: 0.8rem; font-weight: 500; color: #6c757d; margin-bottom: 5px; }
+        input, select, textarea {
+            width: 100%; padding: 8px 12px; border: 1px solid #ced4da; border-radius: 4px; font-size: 0.9rem;
+        }
+        input:focus, select:focus, textarea:focus { outline: none; border-color: #0d6efd; box-shadow: 0 0 0 2px rgba(13,110,253,0.1); }
+        button {
+            width: 100%; padding: 10px; background: #0d6efd; color: white; border: none;
+            border-radius: 4px; font-size: 0.9rem; cursor: pointer; font-weight: 500;
+        }
+        button:hover { background: #0b5ed7; }
+        button:disabled { background: #6c757d; cursor: not-allowed; }
+        .result { background: white; border-radius: 4px; padding: 12px; margin-top: 10px; font-size: 0.85rem; border: 1px solid #e9ecef; }
+        .result pre { white-space: pre-wrap; word-break: break-all; }
+        .error { background: #f8d7da; color: #721c24; border-color: #f5c2c7; }
+        .coords { display: flex; gap: 10px; }
+        .coords input { flex: 1; }
+        .param-row { display: flex; gap: 8px; align-items: center; }
+        .param-row input[type="text"] { flex: 1; }
+        .param-row input[type="checkbox"] { width: auto; flex: none; }
+        .badge {
+            display: inline-block; padding: 2px 8px; font-size: 0.75rem; border-radius: 10px;
+            background: #e9ecef; color: #495057; margin-left: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="sidebar">
+            <h1>🗺️ Geocoding API Tester</h1>
+
+            <h2>API Configuration</h2>
+            <div class="form-group">
+                <label>API Key</label>
+                <input type="text" id="apiKey" placeholder="Enter your API key" value="">
+            </div>
+            <div class="form-group">
+                <label>Nominatim Format</label>
+                <select id="format">
+                    <option value="json">JSON</option>
+                    <option value="jsonv2">JSONv2</option>
+                    <option value="geojson">GeoJSON</option>
+                    <option value="geocodejson">GeoCodeJSON</option>
+                </select>
+            </div>
+
+            <h2>Reverse Geocode <span class="badge" id="map-coords">Click map</span></h2>
+            <div class="coords form-group">
+                <input type="text" id="rev-lat" placeholder="Latitude">
+                <input type="text" id="rev-lon" placeholder="Longitude">
+            </div>
+            <div class="param-row form-group">
+                <input type="number" id="rev-zoom" placeholder="Zoom (1-18)" value="18" min="1" max="18" title="Zoom level">
+            </div>
+            <div class="param-row form-group">
+                <label style="flex:1"><input type="checkbox" id="rev-addressdetails" checked> Address Details</label>
+                <label style="flex:1"><input type="checkbox" id="rev-namedetails"> Name Details</label>
+            </div>
+            <button onclick="reverseGeocode()">Reverse Geocode</button>
+            <div id="reverse-result"></div>
+
+            <h2>Search</h2>
+            <div class="form-group">
+                <input type="text" id="search-q" placeholder="Search query (e.g. Brussels, Tanzania)">
+            </div>
+            <div class="param-row form-group">
+                <input type="number" id="search-limit" placeholder="Limit" value="10" min="1" max="50" title="Result limit">
+            </div>
+            <div class="param-row form-group">
+                <label style="flex:1"><input type="checkbox" id="search-addressdetails" checked> Address Details</label>
+                <label style="flex:1"><input type="checkbox" id="search-polygon"> Polygon</label>
+            </div>
+            <div class="form-group">
+                <input type="text" id="search-countrycodes" placeholder="Country codes (e.g. be,tz)">
+            </div>
+            <button onclick="search()">Search</button>
+            <div id="search-result"></div>
+
+            <h2>Lookup (OSM IDs)</h2>
+            <div class="form-group">
+                <input type="text" id="lookup-ids" placeholder="OSM IDs (e.g. R12345,W67890)">
+            </div>
+            <button onclick="lookup()">Lookup</button>
+            <div id="lookup-result"></div>
+        </div>
+        <div class="map-container">
+            <div id="map"></div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        const API_BASE = window.location.origin;
+        let map, marker, searchResultsLayer;
+
+        function initMap() {
+            map = L.map('map').setView([0, 0], 2);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap contributors'
+            }).addTo(map);
+
+            map.on('click', (e) => {
+                document.getElementById('rev-lat').value = e.latlng.lat.toFixed(7);
+                document.getElementById('rev-lon').value = e.latlng.lng.toFixed(7);
+                document.getElementById('map-coords').textContent = `${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)}`;
+            });
+        }
+
+        function getApiKey() {
+            return document.getElementById('apiKey').value || prompt('Enter your API key:');
+        }
+
+        function buildParams(params) {
+            params.key = getApiKey();
+            params.format = document.getElementById('format').value;
+            return new URLSearchParams(params).toString();
+        }
+
+        async function apiCall(endpoint, params, resultId) {
+            const resultDiv = document.getElementById(resultId || `${endpoint}-result`);
+            if (!resultDiv) {
+                console.error('Result div not found:', resultId || `${endpoint}-result`);
+                return null;
+            }
+            resultDiv.innerHTML = '<div class="result">Loading...</div>';
+
+            try {
+                const response = await fetch(`${API_BASE}/${endpoint}?${buildParams(params)}`);
+                const data = await response.json();
+
+                if (!response.ok) {
+                    resultDiv.innerHTML = `<div class="result error">Error: ${data.error || response.statusText}</div>`;
+                    return null;
+                }
+
+                resultDiv.innerHTML = `<div class="result"><pre>${JSON.stringify(data, null, 2)}</pre></div>`;
+                return data;
+            } catch (err) {
+                resultDiv.innerHTML = `<div class="result error">Network error: ${err.message}</div>`;
+                return null;
+            }
+        }
+
+        async function reverseGeocode() {
+            const lat = document.getElementById('rev-lat').value;
+            const lon = document.getElementById('rev-lon').value;
+            if (!lat || !lon) { alert('Please enter coordinates'); return; }
+
+            const params = {
+                lat, lon,
+                zoom: document.getElementById('rev-zoom').value,
+                addressdetails: document.getElementById('rev-addressdetails').checked ? 1 : 0,
+                namedetails: document.getElementById('rev-namedetails').checked ? 1 : 0
+            };
+
+            const data = await apiCall('reverse', params);
+            if (data && data.lat && data.lon) {
+                if (marker) map.removeLayer(marker);
+                marker = L.marker([data.lat, data.lon]).addTo(map)
+                    .bindPopup(`<b>${data.display_name || 'Location'}</b>`)
+                    .openPopup();
+                map.setView([data.lat, data.lon], 14);
+            }
+        }
+
+        async function search() {
+            const q = document.getElementById('search-q').value;
+            if (!q) { alert('Please enter a search query'); return; }
+
+            const params = {
+                q,
+                limit: document.getElementById('search-limit').value,
+                addressdetails: document.getElementById('search-addressdetails').checked ? 1 : 0,
+                polygon_geojson: document.getElementById('search-polygon').checked ? 1 : 0
+            };
+
+            const countrycodes = document.getElementById('search-countrycodes').value;
+            if (countrycodes) params.countrycodes = countrycodes;
+
+            const data = await apiCall('search', params);
+            if (data && Array.isArray(data) && data.length > 0) {
+                if (searchResultsLayer) map.removeLayer(searchResultsLayer);
+                searchResultsLayer = L.layerGroup().addTo(map);
+
+                const bounds = [];
+                data.forEach(item => {
+                    const lat = parseFloat(item.lat);
+                    const lon = parseFloat(item.lon);
+                    if (!isNaN(lat) && !isNaN(lon)) {
+                        L.marker([lat, lon])
+                            .bindPopup(`<b>${item.display_name || 'Result'}</b>`)
+                            .addTo(searchResultsLayer);
+                        bounds.push([lat, lon]);
+                    }
+                });
+
+                if (bounds.length > 0) {
+                    map.fitBounds(bounds, { padding: [50, 50] });
+                }
+            }
+        }
+
+        async function lookup() {
+            const ids = document.getElementById('lookup-ids').value;
+            if (!ids) { alert('Please enter OSM IDs'); return; }
+
+            const params = { osm_ids: ids };
+            const data = await apiCall('lookup', params);
+
+            if (data && Array.isArray(data) && data.length > 0) {
+                if (searchResultsLayer) map.removeLayer(searchResultsLayer);
+                searchResultsLayer = L.layerGroup().addTo(map);
+
+                const bounds = [];
+                data.forEach(item => {
+                    const lat = parseFloat(item.lat);
+                    const lon = parseFloat(item.lon);
+                    if (!isNaN(lat) && !isNaN(lon)) {
+                        L.marker([lat, lon])
+                            .bindPopup(`<b>${item.display_name || 'Result'}</b>`)
+                            .addTo(searchResultsLayer);
+                        bounds.push([lat, lon]);
+                    }
+                });
+
+                if (bounds.length > 0) {
+                    map.fitBounds(bounds, { padding: [50, 50] });
+                }
+            }
+        }
+
+        // Initialize
+        initMap();
+    </script>
+</body>
+</html>

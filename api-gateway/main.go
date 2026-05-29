@@ -1,7 +1,9 @@
 package main
 
 import (
+	"embed"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 
@@ -11,6 +13,9 @@ import (
 	"geocoding-api/internal/middleware"
 	"geocoding-api/internal/nominatim"
 )
+
+//go:embed web
+var webFS embed.FS
 
 func main() {
 	cfg := config.Load()
@@ -29,6 +34,7 @@ func main() {
 	// Public endpoints (API key + rate limit)
 	r.HandleFunc("/reverse", auth.RequireAPIKey(rl.Middleware(h.Reverse))).Methods("GET")
 	r.HandleFunc("/search", auth.RequireAPIKey(rl.Middleware(h.Search))).Methods("GET")
+	r.HandleFunc("/lookup", auth.RequireAPIKey(rl.Middleware(h.Lookup))).Methods("GET")
 
 	// Admin endpoints (admin key)
 	r.HandleFunc("/admin/keys", auth.RequireAdmin(h.CreateAPIKey)).Methods("POST")
@@ -42,9 +48,15 @@ func main() {
 		fmt.Fprint(w, "OK")
 	}).Methods("GET")
 
+	// Web UI (served from embedded filesystem)
+	webSubFS, _ := fs.Sub(webFS, "web")
+	r.Handle("/", http.FileServer(http.FS(webSubFS)))
+	r.Handle("/ui", http.RedirectHandler("/", http.StatusFound))
+
 	addr := ":" + cfg.ServerPort
 	log.Printf("API gateway on %s -> Nominatim %s", addr, cfg.NominatimURL)
 	log.Printf("Rate limit: %d req/min per key", cfg.RateLimitRPM)
+	log.Printf("Web UI: http://localhost%s", addr)
 
 	if err := http.ListenAndServe(addr, r); err != nil {
 		log.Fatalf("Server failed: %v", err)

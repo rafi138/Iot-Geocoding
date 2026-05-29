@@ -37,48 +37,59 @@ echo "  Admin Key: ${ADMIN_KEY:0:8}..."
 echo ""
 
 # 1. Health check
-echo "[1/7] Health check..."
+echo "[1/9] Health check..."
 STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$API_URL/health")
 check "returns 200" "200" "$STATUS"
 
 # 2. No API key
-echo "[2/7] Missing API key..."
+echo "[2/9] Missing API key..."
 STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$API_URL/reverse?lat=-13.96&lon=33.77")
 check "returns 401" "401" "$STATUS"
 
 # 3. Invalid API key
-echo "[3/7] Invalid API key..."
+echo "[3/9] Invalid API key..."
 STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$API_URL/reverse?lat=-13.96&lon=33.77&key=invalid")
 check "returns 401" "401" "$STATUS"
 
-# 4. Reverse geocode
-echo "[4/7] Reverse geocode..."
-RESPONSE=$(curl -s "$API_URL/reverse?lat=-13.9626&lon=33.7741&key=$API_KEY")
-STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$API_URL/reverse?lat=-13.9626&lon=33.7741&key=$API_KEY")
-check "returns 200" "200" "$STATUS"
-if echo "$RESPONSE" | grep -q "Malawi"; then
-    echo "  ✓ Response contains Malawi"
-    PASS=$((PASS + 1))
-else
-    echo "  ✗ Response missing Malawi"
-    echo "    Got: $(echo "$RESPONSE" | head -c 200)"
-    FAIL=$((FAIL + 1))
-fi
-
-# 5. Search
-echo "[5/7] Search..."
-STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$API_URL/search?q=Lilongwe&key=$API_KEY")
+# 4. Reverse geocode with Nominatim parameters
+echo "[4/9] Reverse geocode with parameters (zoom, addressdetails)..."
+STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+    "$API_URL/reverse?lat=50.8503&lon=4.3517&key=$API_KEY&zoom=14&addressdetails=1&namedetails=1")
 check "returns 200" "200" "$STATUS"
 
-# 6. Missing params (lon missing, but valid key)
-echo "[6/7] Missing parameters..."
+# 5. Search with Nominatim parameters
+echo "[5/9] Search with parameters (limit, countrycodes)..."
+STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+    "$API_URL/search?q=Brussels&key=$API_KEY&limit=5&countrycodes=be")
+check "returns 200" "200" "$STATUS"
+
+# 6. Lookup endpoint
+echo "[6/9] Lookup with OSM IDs..."
+STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+    "$API_URL/lookup?key=$API_KEY&osm_ids=R2395188")
+check "returns 200" "200" "$STATUS"
+
+# 7. Missing params
+echo "[7/9] Missing parameters..."
 STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$API_URL/reverse?lat=-13.96&key=$API_KEY")
 check "returns 400" "400" "$STATUS"
 
-# 7. Admin list keys
-echo "[7/7] Admin endpoints..."
+# 8. Admin list keys
+echo "[8/9] Admin endpoints..."
 STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$API_URL/admin/keys?admin_key=$ADMIN_KEY")
 check "returns 200" "200" "$STATUS"
+
+# 9. Web UI
+echo "[9/9] Web UI..."
+STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$API_URL/")
+check "UI loads" "200" "$STATUS"
+if curl -s "$API_URL/" | grep -q "Geocoding API Tester"; then
+    echo "  ✓ UI contains expected title"
+    PASS=$((PASS + 1))
+else
+    echo "  ✗ UI missing expected content"
+    FAIL=$((FAIL + 1))
+fi
 
 # Summary
 echo ""

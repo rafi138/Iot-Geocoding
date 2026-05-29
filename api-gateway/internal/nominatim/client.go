@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"time"
 )
 
@@ -24,15 +23,19 @@ func NewClient(baseURL string) *Client {
 	}
 }
 
-// Reverse proxies a reverse geocode request to Nominatim
-func (c *Client) Reverse(lat, lon float64) (map[string]interface{}, error) {
+// Reverse proxies a reverse geocode request to Nominatim with all parameters
+func (c *Client) Reverse(params url.Values) (map[string]interface{}, error) {
 	u, _ := url.Parse(c.BaseURL + "/reverse")
 	q := u.Query()
-	q.Set("format", "json")
-	q.Set("lat", strconv.FormatFloat(lat, 'f', -1, 64))
-	q.Set("lon", strconv.FormatFloat(lon, 'f', -1, 64))
-	q.Set("zoom", "18")
-	q.Set("addressdetails", "1")
+	for k, vs := range params {
+		for _, v := range vs {
+			q.Add(k, v)
+		}
+	}
+	// Ensure format is json for our proxy
+	if q.Get("format") == "" {
+		q.Set("format", "json")
+	}
 	u.RawQuery = q.Encode()
 
 	body, err := c.doRequest(u.String())
@@ -47,15 +50,45 @@ func (c *Client) Reverse(lat, lon float64) (map[string]interface{}, error) {
 	return result, nil
 }
 
-// Search proxies a search request to Nominatim
-func (c *Client) Search(query string) ([]map[string]interface{}, error) {
+// Search proxies a search request to Nominatim with all parameters
+func (c *Client) Search(params url.Values) ([]map[string]interface{}, error) {
 	u, _ := url.Parse(c.BaseURL + "/search")
 	q := u.Query()
-	q.Set("format", "json")
-	q.Set("q", query)
-	q.Set("polygon", "0")
-	q.Set("addressdetails", "1")
-	q.Set("limit", "10")
+	for k, vs := range params {
+		for _, v := range vs {
+			q.Add(k, v)
+		}
+	}
+	// Ensure format is json for our proxy
+	if q.Get("format") == "" {
+		q.Set("format", "json")
+	}
+	u.RawQuery = q.Encode()
+
+	body, err := c.doRequest(u.String())
+	if err != nil {
+		return nil, err
+	}
+
+	var result []map[string]interface{}
+	if err := json.Unmarshal(body, &result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// Lookup proxies a lookup request to Nominatim
+func (c *Client) Lookup(params url.Values) ([]map[string]interface{}, error) {
+	u, _ := url.Parse(c.BaseURL + "/lookup")
+	q := u.Query()
+	for k, vs := range params {
+		for _, v := range vs {
+			q.Add(k, v)
+		}
+	}
+	if q.Get("format") == "" {
+		q.Set("format", "json")
+	}
 	u.RawQuery = q.Encode()
 
 	body, err := c.doRequest(u.String())

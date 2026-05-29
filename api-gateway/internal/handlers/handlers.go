@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"geocoding-api/internal/middleware"
@@ -19,28 +20,27 @@ func New(nc *nominatim.Client, auth *middleware.AuthMiddleware) *Handlers {
 	return &Handlers{Nominatim: nc, Auth: auth}
 }
 
-func (h *Handlers) Reverse(w http.ResponseWriter, r *http.Request) {
-	latStr := r.URL.Query().Get("lat")
-	lonStr := r.URL.Query().Get("lon")
+// stripKey removes the 'key' parameter from query string for Nominatim
+func stripKey(q url.Values) url.Values {
+	result := make(url.Values)
+	for k, vs := range q {
+		if k != "key" {
+			for _, v := range vs {
+				result.Add(k, v)
+			}
+		}
+	}
+	return result
+}
 
-	if latStr == "" || lonStr == "" {
+func (h *Handlers) Reverse(w http.ResponseWriter, r *http.Request) {
+	params := stripKey(r.URL.Query())
+	if params.Get("lat") == "" || params.Get("lon") == "" {
 		respondJSON(w, http.StatusBadRequest, models.ErrorResponse{Error: "lat and lon are required"})
 		return
 	}
 
-	lat, err := strconv.ParseFloat(latStr, 64)
-	if err != nil {
-		respondJSON(w, http.StatusBadRequest, models.ErrorResponse{Error: "Invalid lat"})
-		return
-	}
-
-	lon, err := strconv.ParseFloat(lonStr, 64)
-	if err != nil {
-		respondJSON(w, http.StatusBadRequest, models.ErrorResponse{Error: "Invalid lon"})
-		return
-	}
-
-	result, err := h.Nominatim.Reverse(lat, lon)
+	result, err := h.Nominatim.Reverse(params)
 	if err != nil {
 		respondJSON(w, http.StatusBadGateway, models.ErrorResponse{
 			Error: "Nominatim error", Message: err.Error(),
@@ -52,13 +52,31 @@ func (h *Handlers) Reverse(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) Search(w http.ResponseWriter, r *http.Request) {
-	query := r.URL.Query().Get("q")
-	if query == "" {
+	params := stripKey(r.URL.Query())
+	if params.Get("q") == "" {
 		respondJSON(w, http.StatusBadRequest, models.ErrorResponse{Error: "q parameter is required"})
 		return
 	}
 
-	result, err := h.Nominatim.Search(query)
+	result, err := h.Nominatim.Search(params)
+	if err != nil {
+		respondJSON(w, http.StatusBadGateway, models.ErrorResponse{
+			Error: "Nominatim error", Message: err.Error(),
+		})
+		return
+	}
+
+	respondJSON(w, http.StatusOK, result)
+}
+
+func (h *Handlers) Lookup(w http.ResponseWriter, r *http.Request) {
+	params := stripKey(r.URL.Query())
+	if params.Get("osm_ids") == "" {
+		respondJSON(w, http.StatusBadRequest, models.ErrorResponse{Error: "osm_ids parameter is required"})
+		return
+	}
+
+	result, err := h.Nominatim.Lookup(params)
 	if err != nil {
 		respondJSON(w, http.StatusBadGateway, models.ErrorResponse{
 			Error: "Nominatim error", Message: err.Error(),
